@@ -4,6 +4,9 @@ use core::{ops::Range, str};
 
 use aios_tensor::{TensorCatalog, TensorDType, TensorDescriptor, TensorError};
 
+#[cfg(any(test, feature = "fixture"))]
+pub mod fixture;
+
 /// Minimum GGUF header size: magic, version, tensor count, metadata count.
 pub const GGUF_HEADER_LEN: usize = 24;
 pub const GGUF_MAGIC: [u8; 4] = *b"GGUF";
@@ -997,6 +1000,47 @@ mod tests {
                 second_end: tensor_data_start + 16
             }
         );
+    }
+
+    #[test]
+    fn two_layer_toy_fixture_parses_with_config_and_roles() {
+        use crate::fixture::*;
+        use aios_tensor::TensorRole;
+
+        let bytes = two_layer_toy_gguf();
+        let summary = validate_container(&bytes).expect("toy fixture should validate");
+
+        // 3 globals + 2 layers * 9 per-layer tensors = 21; 9 metadata keys.
+        assert_eq!(summary.header.tensor_count, 21);
+        assert_eq!(summary.header.metadata_count, 9);
+
+        let meta = &summary.metadata;
+        assert_eq!(meta.get_string(KEY_ARCHITECTURE), Ok("qwen3"));
+        assert_eq!(meta.get_u32(KEY_BLOCK_COUNT), Ok(TOY_LAYERS as u32));
+        assert_eq!(meta.get_u32(KEY_EMBEDDING_LENGTH), Ok(TOY_D_MODEL as u32));
+        assert_eq!(meta.get_u32(KEY_HEAD_COUNT), Ok(TOY_HEADS as u32));
+        assert_eq!(meta.get_u32(KEY_HEAD_COUNT_KV), Ok(TOY_KV_HEADS as u32));
+        assert_eq!(meta.get_u32(KEY_HEAD_DIM), Ok(TOY_HEAD_DIM as u32));
+        assert_eq!(meta.get_u32(KEY_FEED_FORWARD_LENGTH), Ok(TOY_FFN as u32));
+        assert_eq!(meta.get_f32(KEY_ROPE_FREQ_BASE), Ok(TOY_ROPE_THETA));
+
+        let catalog = summary.tensor_catalog().expect("catalog builds");
+        assert_eq!(catalog.len(), 21);
+        assert_eq!(
+            catalog.by_role(TensorRole::AttentionQuery).count(),
+            TOY_LAYERS
+        );
+        assert_eq!(
+            catalog.by_role(TensorRole::FeedForwardDown).count(),
+            TOY_LAYERS
+        );
+        assert_eq!(catalog.by_role(TensorRole::TokenEmbedding).count(), 1);
+        assert_eq!(catalog.by_role(TensorRole::OutputProjection).count(), 1);
+
+        let q0 = catalog
+            .get("blk.0.attn_q.weight")
+            .expect("blk.0 query present");
+        assert_eq!(q0.layer_index(), Some(0));
     }
 
     fn push_string(bytes: &mut Vec<u8>, value: &str) {

@@ -131,3 +131,13 @@ This slice completes the scalar math the forward path needs beyond `rms_norm`/`m
 | Add `silu` + `swiglu` activation with length validation | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
 | Add per-head `qk_norm` with divisibility/weight diagnostics | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
 | Add `f16_to_f32` + `dequant_f16` (zero/subnormal/normal/inf/NaN) | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
+
+## Twelfth Slice: Tiny 2-Layer Toy GGUF Fixture (Track A / A2)
+
+This slice adds a feature-gated `aios_gguf::fixture` module (compiled under `#[cfg(test)]` or the `fixture` feature) with a `GgufFixtureWriter` byte-builder and a locked `two_layer_toy_gguf()` model: full per-layer role set for 2 layers + 3 model-global tensors + `qwen3.*` hyperparameter metadata, all F32. Resolves UQ-001 (fixture generation under our control). The toy weight-layout convention (`dimensions = [in, out]`, data `[out][in]` row-major) is documented and self-consistent; reconciliation against real Qwen3 tensor ordering is deferred to A7. Downstream crates enable the `fixture` feature to drive forward-path tests from the same model.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Add feature-gated GGUF byte-builder (`GgufFixtureWriter`) | REQ-RUST-001, REQ-GGUF-001 | ADR-0006, ADR-0007 | `cargo test -p aios-gguf` | Complete |
+| Add locked 2-layer toy model with full roles + hyperparameter metadata | REQ-RUST-001, REQ-GGUF-001, REQ-INF-001 | ADR-0003, ADR-0006, ADR-0007 | `cargo test -p aios-gguf` | Complete |
+| Verify fixture parses, config extracts, and roles classify per layer | REQ-GGUF-002, REQ-RUST-001 | ADR-0006, ADR-0008 | `cargo test -p aios-gguf` | Complete |
