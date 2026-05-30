@@ -151,3 +151,16 @@ This slice assembles the host "brain" in a new `aios-model::forward` module: `Mo
 | Add `ModelConfig::from_gguf` reading hyperparameters + deriving vocab | REQ-INF-001, REQ-RUST-001, REQ-SEC-002 | ADR-0003, ADR-0006 | `cargo test -p aios-model` | Complete |
 | Add `ModelWeights::from_gguf` loading F32 tensors fail-closed | REQ-INF-001, REQ-RUST-001, REQ-SEC-002 | ADR-0006, ADR-0008 | `cargo test -p aios-model` | Complete |
 | Add scalar `forward` (RMSNorm/QK-norm/RoPE/GQA attn/SwiGLU) + `argmax` | REQ-INF-001, REQ-RUST-001 | ADR-0003, ADR-0005, ADR-0006 | `cargo test -p aios-model` | Complete |
+
+## Fourteenth Slice: Toy Golden Logits — Host-Brain Milestone (Track A / A6)
+
+This slice closes Track A: it verifies the full pipeline (toy GGUF bytes → parse → config + weights → scalar `forward` → logits → `argmax`) against a **separately written naive reference** implemented with plain index-loop math and no reuse of `aios-tensor` or `forward()`. Agreement within `1e-4` pins the forward-path *assembly* (dim arguments, residual wiring, GQA head grouping, RoPE position threading). It deliberately does **not** establish parity with real Qwen3 — the shared math convention (NeoX RoPE, attention scaling, toy weight layout) still awaits oracle reconciliation (A7, gated on UQ-002). Host-only; no `unsafe`, no SIMD, no boot/QEMU.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Add independent naive reference forward path in tests | REQ-INF-001, REQ-RUST-001 | ADR-0005, ADR-0006 | `cargo test -p aios-model` | Complete |
+| Differentially verify library forward vs reference (logits + argmax) | REQ-INF-001, REQ-INF-002 | ADR-0003, ADR-0005 | `cargo test -p aios-model` | Complete |
+
+### Track A status: COMPLETE (A1–A6). Stopping point.
+
+The host inference brain is implemented and self-consistently verified end to end. Deferred by scope decision (2026-05-30): A4 (tokenizer + golden corpus), A7 (RoPE/QK-norm oracle reconciliation), and all kernel/boot/QEMU/Stage-2..5 work. Resume from `~/.claude/plans/2026-05-30-ai-os-host-inference-brain.md` and the spec backlog.

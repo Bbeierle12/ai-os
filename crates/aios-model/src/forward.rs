@@ -415,4 +415,165 @@ mod tests {
         assert_eq!(argmax(&[-1.0, -2.0, -0.5]), Some(2));
         assert_eq!(argmax(&[]), None);
     }
+
+    #[test]
+    fn forward_matches_independent_reference() {
+        // A6 milestone: the library forward path must agree with a separately
+        // written naive reference (different code, same math definitions). This
+        // pins the ASSEMBLY (dim args, residuals, GQA grouping, RoPE position).
+        // It does NOT prove the math convention matches real Qwen3 — that is A7.
+        let (config, weights) = load_toy();
+        let tokens = [1_usize, 3, 0];
+
+        let got = forward(&config, &weights, &tokens).expect("library forward");
+        let want = reference::forward(&config, &weights, &tokens);
+
+        assert_eq!(got.len(), want.len());
+        for (g, w) in got.iter().zip(&want) {
+            assert!((g - w).abs() < 1.0e-4, "logit mismatch: {g} vs {w}");
+        }
+        assert_eq!(argmax(&got), argmax(&want));
+        assert!(argmax(&got).is_some_and(|index| index < config.vocab));
+    }
+
+    /// A deliberately naive, independent reference forward path. Plain nested
+    /// index loops and inline math (no `aios-tensor` or `forward()` reuse) so a
+    /// transcription/assembly bug in the library path will not be mirrored here.
+    mod reference {
+        #![allow(clippy::needless_range_loop)]
+        use crate::{ModelConfig, ModelWeights};
+
+        fn rms_norm(x: &[f32], w: &[f32], eps: f32) -> Vec<f32> {
+            let mean_sq = x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32;
+            let inv = 1.0 / (mean_sq + eps).sqrt();
+            x.iter().zip(w).map(|(v, wt)| v * inv * wt).collect()
+        }
+
+        fn matvec(m: &[f32], x: &[f32], rows: usize, cols: usize) -> Vec<f32> {
+            let mut out = vec![0.0_f32; rows];
+            for r in 0..rows {
+                let mut acc = 0.0;
+                for c in 0..cols {
+                    acc += m[r * cols + c] * x[c];
+                }
+                out[r] = acc;
+            }
+            out
+        }
+
+        fn rope(v: &mut [f32], pos: usize, theta: f32) {
+            let d = v.len();
+            let half = d / 2;
+            for i in 0..half {
+                let freq = theta.powf(-((2 * i) as f32) / (d as f32));
+                let (sin, cos) = (pos as f32 * freq).sin_cos();
+                let lo = v[i];
+                let hi = v[i + half];
+                v[i] = lo * cos - hi * sin;
+                v[i + half] = hi * cos + lo * sin;
+            }
+        }
+
+        fn softmax(x: &[f32]) -> Vec<f32> {
+            let max = x.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let exps: Vec<f32> = x.iter().map(|v| (v - max).exp()).collect();
+            let sum: f32 = exps.iter().sum();
+            exps.iter().map(|v| v / sum).collect()
+        }
+
+        fn norm_each_head(vec: &mut [f32], head_dim: usize, eps: f32) {
+            let ones = vec![1.0_f32; head_dim];
+            let heads = vec.len() / head_dim;
+            for h in 0..heads {
+                let seg = &mut vec[h * head_dim..(h + 1) * head_dim];
+                let normed = rms_norm(seg, &ones, eps);
+                seg.copy_from_slice(&normed);
+            }
+        }
+
+        pub fn forward(config: &ModelConfig, weights: &ModelWeights, tokens: &[usize]) -> Vec<f32> {
+            let d = config.d_model;
+            let hd = config.head_dim;
+            let qd = config.n_heads * hd;
+            let kvd = config.n_kv_heads * hd;
+            let group = config.n_heads / config.n_kv_heads;
+            let eps = config.rms_eps;
+            let theta = config.rope_theta;
+            let scale = 1.0 / (hd as f32).sqrt();
+            let seq = tokens.len();
+
+            let mut hidden: Vec<Vec<f32>> = tokens
+                .iter()
+                .map(|&t| weights.token_embd[t * d..(t + 1) * d].to_vec())
+                .collect();
+
+            for lw in &weights.layers {
+                let mut q = vec![vec![0.0_f32; qd]; seq];
+                let mut k = vec![vec![0.0_f32; kvd]; seq];
+                let mut v = vec![vec![0.0_f32; kvd]; seq];
+                for s in 0..seq {
+                    let n = rms_norm(&hidden[s], &lw.attn_norm, eps);
+                    q[s] = matvec(&lw.attn_q, &n, qd, d);
+                    k[s] = matvec(&lw.attn_k, &n, kvd, d);
+                    v[s] = matvec(&lw.attn_v, &n, kvd, d);
+                    norm_each_head(&mut q[s], hd, eps);
+                    norm_each_head(&mut k[s], hd, eps);
+                    for h in 0..config.n_heads {
+                        rope(&mut q[s][h * hd..(h + 1) * hd], s, theta);
+                    }
+                    for h in 0..config.n_kv_heads {
+                        rope(&mut k[s][h * hd..(h + 1) * hd], s, theta);
+                    }
+                }
+
+                let mut attn = vec![vec![0.0_f32; qd]; seq];
+                for s in 0..seq {
+                    for h in 0..config.n_heads {
+                        let kvh = h / group;
+                        let mut scores = vec![0.0_f32; s + 1];
+                        for t in 0..=s {
+                            let mut dot = 0.0;
+                            for i in 0..hd {
+                                dot += q[s][h * hd + i] * k[t][kvh * hd + i];
+                            }
+                            scores[t] = dot * scale;
+                        }
+                        let probs = softmax(&scores);
+                        for i in 0..hd {
+                            let mut acc = 0.0;
+                            for t in 0..=s {
+                                acc += probs[t] * v[t][kvh * hd + i];
+                            }
+                            attn[s][h * hd + i] = acc;
+                        }
+                    }
+                }
+
+                for s in 0..seq {
+                    let proj = matvec(&lw.attn_output, &attn[s], d, qd);
+                    for i in 0..d {
+                        hidden[s][i] += proj[i];
+                    }
+                }
+
+                for s in 0..seq {
+                    let n = rms_norm(&hidden[s], &lw.ffn_norm, eps);
+                    let gate = matvec(&lw.ffn_gate, &n, config.ffn, d);
+                    let up = matvec(&lw.ffn_up, &n, config.ffn, d);
+                    let mut act = vec![0.0_f32; config.ffn];
+                    for i in 0..config.ffn {
+                        let g = gate[i];
+                        act[i] = (g / (1.0 + (-g).exp())) * up[i];
+                    }
+                    let down = matvec(&lw.ffn_down, &act, d, config.ffn);
+                    for i in 0..d {
+                        hidden[s][i] += down[i];
+                    }
+                }
+            }
+
+            let n = rms_norm(&hidden[seq - 1], &weights.output_norm, eps);
+            matvec(&weights.output, &n, config.vocab, d)
+        }
+    }
 }
