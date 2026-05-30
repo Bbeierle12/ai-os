@@ -141,3 +141,13 @@ This slice adds a feature-gated `aios_gguf::fixture` module (compiled under `#[c
 | Add feature-gated GGUF byte-builder (`GgufFixtureWriter`) | REQ-RUST-001, REQ-GGUF-001 | ADR-0006, ADR-0007 | `cargo test -p aios-gguf` | Complete |
 | Add locked 2-layer toy model with full roles + hyperparameter metadata | REQ-RUST-001, REQ-GGUF-001, REQ-INF-001 | ADR-0003, ADR-0006, ADR-0007 | `cargo test -p aios-gguf` | Complete |
 | Verify fixture parses, config extracts, and roles classify per layer | REQ-GGUF-002, REQ-RUST-001 | ADR-0006, ADR-0008 | `cargo test -p aios-gguf` | Complete |
+
+## Thirteenth Slice: Scalar Forward Path (Track A / A5)
+
+This slice assembles the host "brain" in a new `aios-model::forward` module: `ModelConfig::from_gguf` (reads `qwen3.*` metadata, derives vocab from the `token_embd` shape), `ModelWeights::from_gguf` (loads F32 tensors from validated byte ranges, fails closed on out-of-range/unsupported types), and `forward()` — a deterministic scalar prefill: embedding → ∀layer(RMSNorm → Q/K/V matvec → per-head QK-norm → NeoX RoPE → causal GQA attention → output proj + residual → RMSNorm → SwiGLU MLP + residual) → final RMSNorm → `output` logits, plus `argmax`. `aios-model` now depends on `aios-gguf`. Host-only; no `unsafe`, no SIMD, no paged KV arena (per-call local K/V). Convention parity with real Qwen3 is still A7.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Add `ModelConfig::from_gguf` reading hyperparameters + deriving vocab | REQ-INF-001, REQ-RUST-001, REQ-SEC-002 | ADR-0003, ADR-0006 | `cargo test -p aios-model` | Complete |
+| Add `ModelWeights::from_gguf` loading F32 tensors fail-closed | REQ-INF-001, REQ-RUST-001, REQ-SEC-002 | ADR-0006, ADR-0008 | `cargo test -p aios-model` | Complete |
+| Add scalar `forward` (RMSNorm/QK-norm/RoPE/GQA attn/SwiGLU) + `argmax` | REQ-INF-001, REQ-RUST-001 | ADR-0003, ADR-0005, ADR-0006 | `cargo test -p aios-model` | Complete |

@@ -11,5 +11,10 @@ path = "src/lib.rs"
 workspace = true
 
 [dependencies]
+aios-gguf = { path = "../aios-gguf" }
 aios-kv = { path = "../aios-kv" }
 aios-tensor = { path = "../aios-tensor" }
+
+[dev-dependencies]
+# Enable the GGUF fixture builder so forward-path tests can load the toy model.
+aios-gguf = { path = "../aios-gguf", features = ["fixture"] }

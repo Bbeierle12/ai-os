@@ -2,6 +2,10 @@
 
 use aios_tensor::{TensorCatalog, TensorRole};
 
+mod forward;
+
+pub use forward::{LayerWeights, ModelConfig, ModelError, ModelWeights, argmax, forward};
+
 pub const CRATE_INTENT: &str = "model forward-pass orchestration";
 
 /// Per-layer transformer-block roles. A well-formed toy manifest must expose
