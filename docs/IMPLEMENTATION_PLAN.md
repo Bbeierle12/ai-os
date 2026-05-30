@@ -1,0 +1,102 @@
+# Implementation Start Plan
+
+## Package Summary
+
+1. The package is a specification control scaffold, not a finished engineering specification.
+2. The MVP is QEMU + Limine + serial-only + model boot module + tiny GGUF first + one deterministic greedy token.
+3. Framebuffer, keyboard, USB, AVX2/FMA, real hardware, multi-turn chat, filesystem, networking, and SMP are explicitly out of v0.1 scope.
+4. Research answers are expected to flow into ADRs, requirements, tests, risks, CI gates, and release artifacts.
+5. Boot-time facts must be discovered and copied into owned kernel state instead of assuming fixed physical addresses.
+6. SSE/SSE2 must be enabled before hard-float inference code executes.
+7. GGUF parsing is a high-risk boundary and must use checked arithmetic and fail-closed validation.
+8. Tokenizer parity is required before inference-debugging results are meaningful.
+9. KV cache state must be paged/block-based with logical token position, RoPE position, and physical KV location kept separate.
+10. Host-testable parser, tokenizer, scalar math, model, and KV crates are required before kernel integration.
+
+## First Five Implementation Tasks
+
+1. Create the Rust workspace and pin the toolchain.
+2. Preserve the specification package and add repository instructions.
+3. Add a minimal `aios-gguf` header parser with fail-closed tests.
+4. Add typed `aios-kv` block metadata primitives.
+5. Add host tests for checked header validation and KV position separation.
+
+## Traceability Table
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Workspace scaffold | REQ-RUST-001 | ADR-0006 | `cargo test` workspace discovery | Complete |
+| `AGENTS.md` | REQ-PROD-002, REQ-RUST-001, REQ-SEC-001, REQ-SC-001, REQ-DEV-001 | ADR-0001, ADR-0006, ADR-0007 | Inspection | Complete |
+| `aios-gguf` minimal header parser | REQ-GGUF-001, REQ-GGUF-002, REQ-SEC-002 | ADR-0008 | `cargo test -p aios-gguf` | Complete |
+| `aios-kv` block metadata structs | REQ-KV-001, REQ-KV-002 | ADR-0004 | `cargo test -p aios-kv` | Complete |
+| Host tests for checked arithmetic / bounds behavior | REQ-GGUF-001, REQ-GGUF-002, REQ-RUST-001, REQ-KV-002 | ADR-0004, ADR-0006, ADR-0008 | `cargo test` | Complete |
+
+## Second Slice: Host Parser Depth
+
+This slice extends host-testable validation without starting bootloader, QEMU, tokenizer, inference, SIMD, filesystem, networking, or real-hardware work.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| GGUF checked reader and container summary | REQ-GGUF-001, REQ-GGUF-002, REQ-SEC-002 | ADR-0008 | `cargo test -p aios-gguf` | Complete |
+| GGUF metadata walking with fail-closed unsupported type handling | REQ-GGUF-002, REQ-SEC-002 | ADR-0008 | `cargo test -p aios-gguf` | Complete |
+| GGUF tensor-info validation without exposing tensor views | REQ-GGUF-002, REQ-GGUF-003, REQ-SEC-002 | ADR-0008 | `cargo test -p aios-gguf` | Complete |
+| KV 16-token block index and offset helpers | REQ-KV-001, REQ-KV-002 | ADR-0004 | `cargo test -p aios-kv` | Complete |
+| KV block table for logical-to-physical mapping | REQ-KV-001, REQ-KV-002, REQ-RUST-001 | ADR-0004, ADR-0006 | `cargo test -p aios-kv` | Complete |
+
+## Third Slice: Tiny GGUF Fixture Path
+
+This slice keeps fixture work generated in host tests only. It does not commit real model files or start tokenizer, inference, bootloader, QEMU, or model-download work.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Correct tensor data offset validation to use final tensor data start | REQ-GGUF-002, REQ-GGUF-003, REQ-SEC-002 | ADR-0008 | `cargo test -p aios-gguf` | Complete |
+| Add generated tiny F32 GGUF fixture validation test | REQ-GGUF-001, REQ-GGUF-002, REQ-RUST-001 | ADR-0006, ADR-0008 | `cargo test -p aios-gguf` | Complete |
+
+## Fourth Slice: Tensor Descriptor Summary
+
+This slice reports validated tensor metadata without exposing tensor byte slices or model views. It remains host-only and does not start tokenizer, inference, bootloader, QEMU, or model-download work.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Add public tensor descriptor metadata to `GgufSummary` | REQ-GGUF-001, REQ-GGUF-003, REQ-RUST-001 | ADR-0006, ADR-0008 | `cargo test -p aios-gguf` | Complete |
+| Validate tensor byte ranges and reject overlapping tensor data before reporting descriptors | REQ-GGUF-002, REQ-GGUF-003, REQ-SEC-002 | ADR-0008 | `cargo test -p aios-gguf` | Complete |
+
+## Fifth Slice: Host Tensor Metadata Catalog
+
+This slice adds a host-side tensor metadata catalog without exposing tensor buffers or starting model execution. It remains parser/tensor metadata work only.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Add `aios-tensor` dtype, shape, descriptor, and catalog metadata types | REQ-RUST-001, REQ-GGUF-003 | ADR-0006, ADR-0008 | `cargo test -p aios-tensor` | Complete |
+| Convert validated GGUF tensor descriptors into host tensor descriptors without data buffers | REQ-GGUF-001, REQ-GGUF-003, REQ-RUST-001 | ADR-0006, ADR-0008 | `cargo test -p aios-gguf` | Complete |
+| Validate host tensor metadata for shape, byte-size, and duplicate-name errors | REQ-GGUF-002, REQ-GGUF-003, REQ-SEC-002 | ADR-0008 | `cargo test -p aios-tensor` | Complete |
+
+## Sixth Slice: Tensor Role Catalog
+
+This slice adds conservative host-side tensor role classification. Unknown tensor names remain valid metadata and classify as `Unknown`; no model execution or tensor data access is introduced.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Add `TensorRole` and conservative classifier for GGUF-style and HF-style Qwen tensor names | REQ-RUST-001, REQ-GGUF-003 | ADR-0003, ADR-0006, ADR-0008 | `cargo test -p aios-tensor` | Complete |
+| Attach roles to `TensorDescriptor` metadata and add catalog role filtering | REQ-RUST-001, REQ-GGUF-003 | ADR-0006, ADR-0008 | `cargo test -p aios-tensor` | Complete |
+
+## Seventh Slice: Toy Model Manifest Skeleton
+
+This slice checks that host-side tensor metadata has the required role coverage for a toy model. It does not implement tensor views, math, tokenization, inference, bootloader, QEMU, or model downloads.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Add `aios-model` toy manifest spec and validation result types | REQ-RUST-001, REQ-INF-001 | ADR-0003, ADR-0006 | `cargo test -p aios-model` | Complete |
+| Validate required top-level and per-layer tensor roles from `TensorCatalog` metadata | REQ-RUST-001, REQ-GGUF-003, REQ-INF-001 | ADR-0003, ADR-0006, ADR-0008 | `cargo test -p aios-model` | Complete |
+| Report precise missing-role diagnostics without touching tensor data buffers | REQ-RUST-001, REQ-SEC-002 | ADR-0006, ADR-0008 | `cargo test -p aios-model` | Complete |
+
+## Eighth Slice: Per-Layer Grouped Role Coverage
+
+This slice tightens `aios-model` manifest validation from global role counts to per-layer grouped coverage: each declared layer index must expose exactly one tensor for every per-layer transformer-block role. Model-global roles (token embedding, output norm, output projection) remain single-instance checks. Diagnostics name the offending layer and role, and tensors that reference a layer index outside the declared range fail closed. The layer index is classified once in `aios-tensor` and carried on `TensorDescriptor`, so `aios-model` consumes it instead of re-parsing names. It stays host-only tensor-metadata work and does not touch tensor data buffers or start tokenizer, inference math, SIMD, bootloader, QEMU, or model-download work.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Classify and carry the transformer-block layer index on `aios-tensor` `TensorDescriptor` metadata | REQ-RUST-001, REQ-GGUF-003 | ADR-0003, ADR-0006, ADR-0008 | `cargo test -p aios-tensor` | Complete |
+| Tally per-layer role coverage from descriptor layer indices across declared layers | REQ-RUST-001, REQ-GGUF-003, REQ-INF-001 | ADR-0003, ADR-0006, ADR-0008 | `cargo test -p aios-model` | Complete |
+| Report `MissingLayerRole` / `DuplicateLayerRole` diagnostics for the first underpopulated or overpopulated layer role | REQ-RUST-001, REQ-SEC-002, REQ-INF-001 | ADR-0003, ADR-0006, ADR-0008 | `cargo test -p aios-model` | Complete |
+| Fail closed with `UnexpectedLayerIndex` when observed layer indices exceed the declared layer count | REQ-RUST-001, REQ-SEC-002, REQ-GGUF-003 | ADR-0006, ADR-0008 | `cargo test -p aios-model` | Complete |

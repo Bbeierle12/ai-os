@@ -1,0 +1,26 @@
+Requirement ID,Domain,Statement,Priority,Verification Method,Decision,Test,Risk
+REQ-PROD-001,Product,"The MVP shall be QEMU-only, serial-only, and shall produce one deterministic greedy token end-to-end.",Critical,Test,ADR-0001,TEST-QEMU-001,RISK-001
+REQ-PROD-002,Product,"v0.1 shall exclude framebuffer UI, keyboard/USB input, AVX2/FMA optimization, chat loop, SMP, filesystem, networking, and real-laptop support.",High,Inspection,ADR-0001,TEST-DOC-001,RISK-006
+REQ-BOOT-001,Boot,The kernel shall load model and prompt inputs as Limine modules for MVP.,Critical,QEMU test,ADR-0002,TEST-QEMU-002,RISK-002
+REQ-BOOT-002,Boot,The kernel shall copy required boot facts into an owned BootContext before reclaiming bootloader memory.,Critical,QEMU test,ADR-0002,TEST-QEMU-003,RISK-002
+REQ-MEM-001,Memory,"The frame allocator shall be initialized from discovered usable memory-map entries, not fixed physical addresses.",Critical,QEMU test + inspection,ADR-0002,TEST-MEM-001,RISK-002
+REQ-MEM-002,Memory,"The kernel shall enforce W^X: code RO+X, model RO+NX, heap/KV RW+NX, framebuffer/MMIO RW+NX with device-appropriate caching.",Critical,QEMU permission tests,ADR-0008,TEST-MEM-002,RISK-003
+REQ-CPU-001,CPU/FPU,The kernel shall enable SSE/SSE2 before any hard-float inference code executes.,Critical,QEMU #UD test,ADR-0005,TEST-CPU-001,RISK-001
+REQ-SIMD-001,SIMD,"AVX2/FMA kernels shall be optional, runtime-dispatched, and differentially tested against scalar kernels.",High,Unit + benchmark,ADR-0005,TEST-SIMD-001,RISK-008
+REQ-RUST-001,Rust,"Parser, tokenizer, scalar math, model forward pass, and KV bookkeeping shall be host-testable outside the kernel crate.",High,CI host tests,ADR-0006,TEST-HOST-001,RISK-009
+REQ-GGUF-001,GGUF,The GGUF parser shall support GGUF v3 little-endian for MVP and reject unsupported versions.,Critical,Unit + fuzz,ADR-0008,TEST-GGUF-001,RISK-003
+REQ-GGUF-002,GGUF,"The GGUF parser shall use checked arithmetic for all counts, dimensions, offsets, and byte-size calculations.",Critical,Property + fuzz,ADR-0008,TEST-GGUF-002,RISK-003
+REQ-GGUF-003,GGUF,"Tensor views shall be exposed only after validating offset, size, alignment, non-overlap, and file bounds.",Critical,Property + fuzz,ADR-0008,TEST-GGUF-003,RISK-003
+REQ-TOK-001,Tokenizer,Tokenizer output for the fixed corpus shall match the reference tokenizer exactly.,Critical,Golden tests,ADR-0003,TEST-TOK-001,RISK-004
+REQ-INF-001,Inference,The MVP shall implement the full scalar Qwen3-style forward path required for one-token greedy inference.,Critical,Golden tests,ADR-0001,TEST-INF-001,RISK-007
+REQ-INF-002,Inference,"The one-token output shall match the oracle argmax, and logits shall match within the accepted tolerance target.",Critical,Golden tests,ADR-0003,TEST-INF-002,RISK-007
+REQ-KV-001,Temporal/KV,"The KV cache shall be block-based with per-sequence block tables, not a naive raw ring buffer.",Critical,Unit + QEMU tests,ADR-0004,TEST-KV-001,RISK-005
+REQ-KV-002,Temporal/KV,"Logical token position, RoPE position, and physical KV location shall be separate fields.",Critical,Property tests,ADR-0004,TEST-KV-002,RISK-005
+REQ-DEV-001,Devices,Serial output shall be the first supported diagnostic and user-output path.,Critical,QEMU test,ADR-0001,TEST-QEMU-001,RISK-006
+REQ-TEST-001,Testing,"PR CI shall run formatting/linting, host tests, kernel build, QEMU boot smoke, and security/dependency checks.",Critical,CI workflow,ADR-0006,TEST-CI-001,RISK-011
+REQ-TEST-002,Testing,"The GGUF parser shall have fuzz targets for malformed headers, metadata, counts, offsets, and truncation.",Critical,Fuzz CI,ADR-0008,TEST-FUZZ-001,RISK-003
+REQ-SEC-001,Security,"Every unsafe block shall include a safety contract stating preconditions, invariants, and caller obligations.",Critical,Code review,ADR-0006,TEST-SEC-001,RISK-012
+REQ-SEC-002,Security,Model-load validation failures shall fail closed with precise diagnostics and no partial initialization.,Critical,Unit + QEMU tests,ADR-0008,TEST-SEC-002,RISK-003
+REQ-SC-001,Supply chain,Real models shall be fetched by hash from manifests; multi-GB model files shall not be committed.,High,CI + inspection,ADR-0007,TEST-SC-001,RISK-010
+REQ-REL-001,Release,"Release artifacts shall include checksums, SBOM, provenance, and signature verification instructions.",High,Release gate,ADR-0007,TEST-REL-001,RISK-010
+REQ-OPS-001,Operations,The kernel shall emit structured boot markers and preserve a ring buffer of last trace events for panic reports.,High,QEMU test,ADR-0001,TEST-OPS-001,RISK-013

@@ -1,0 +1,20 @@
+{
+  "package": "ai_os_spec_traceability_package",
+  "generated": "2026-05-29",
+  "mvp": "QEMU + Limine + serial-only + one deterministic greedy token",
+  "source_reports": [
+    "Research Report.pdf",
+    "Deep Research Blueprint for Complete Question Answering.pdf",
+    "Pasted markdown.md"
+  ],
+  "top_level_artifacts": [
+    "README.md",
+    "research/question_inventory.md",
+    "research/answer_cards.md",
+    "decisions/decision_log.md",
+    "requirements/system_requirements.md",
+    "requirements/traceability_matrix.csv",
+    "risk_register.csv",
+    "backlog/implementation_backlog.md"
+  ]
+}

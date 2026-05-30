@@ -1,0 +1,21 @@
+[workspace]
+members = [
+    "crates/aios-gguf",
+    "crates/aios-tokenizer",
+    "crates/aios-tensor",
+    "crates/aios-model",
+    "crates/aios-kv",
+    "crates/aios-kernel",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://example.invalid/ai-os"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"

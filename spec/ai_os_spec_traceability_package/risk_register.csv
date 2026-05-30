@@ -1,0 +1,14 @@
+Risk ID,Risk,Severity,Impact,Linked Requirement,Mitigation
+RISK-001,SSE/FPU not enabled before float,Critical,QEMU #UD/triple-fault before inference,REQ-CPU-001,Add early SSE marker and #UD test
+RISK-002,Fixed-address memory assumption,Critical,"Page faults, corruption, hardware failure",REQ-MEM-001,Discovery-first BootContext and allocator
+RISK-003,GGUF parser overflow or OOB view,Critical,Kernel memory corruption,REQ-GGUF-002,Checked arithmetic + fuzzing
+RISK-004,Tokenizer mismatch,Critical,All inference comparisons invalid,REQ-TOK-001,Golden tokenizer corpus
+RISK-005,KV position conflation,Critical,Silent context corruption,REQ-KV-002,Separate logical/RoPE/physical fields
+RISK-006,MVP scope explosion,High,Debugging failure domains pile up,REQ-PROD-002,Serial-only one-token MVP
+RISK-007,Inference math ordering bug,Critical,Plausible but wrong logits,REQ-INF-001,Layer-by-layer oracle tests
+RISK-008,Premature AVX2 optimization,Medium,ABI/state bugs and little decode benefit,REQ-SIMD-001,Scalar first; benchmark gate
+RISK-009,Monolithic kernel crate,High,Poor testability,REQ-RUST-001,Workspace split
+RISK-010,Untrusted model artifact or release image,High,Supply-chain compromise,REQ-SC-001,By-hash manifests + signing
+RISK-011,CI too weak or too heavy,High,Breakages missed or PRs blocked,REQ-TEST-001,"Toy fixture PR, large model nightly"
+RISK-012,Unsafe code drift,High,Undefined behavior accumulates,REQ-SEC-001,Unsafe inventory + review gate
+RISK-013,No early diagnostics,High,Black-screen debugging trap,REQ-OPS-001,Serial markers + trace ring

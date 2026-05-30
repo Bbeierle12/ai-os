@@ -1,0 +1,10 @@
+/target/
+**/*.rs.bk
+*.log
+
+# Real model artifacts are fetched by hash in later work; do not commit them.
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
