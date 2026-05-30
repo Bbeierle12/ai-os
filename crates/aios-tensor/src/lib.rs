@@ -2,7 +2,9 @@
 
 mod math;
 
-pub use math::{MathError, matvec, rms_norm, rope};
+pub use math::{
+    MathError, dequant_f16, f16_to_f32, matvec, qk_norm, rms_norm, rope, silu, softmax, swiglu,
+};
 
 use core::ops::Range;
 

@@ -120,3 +120,14 @@ This slice makes `aios-gguf` capture metadata key/value pairs instead of discard
 | Capture typed metadata values (scalars, string, array) into `GgufSummary.metadata` | REQ-GGUF-001, REQ-GGUF-002, REQ-RUST-001 | ADR-0006, ADR-0008 | `cargo test -p aios-gguf` | Complete |
 | Support `ARRAY` metadata (vocab/merges shape) and reject nested arrays fail-closed | REQ-GGUF-002, REQ-SEC-002 | ADR-0008 | `cargo test -p aios-gguf` | Complete |
 | Add fail-closed typed accessors with missing/type-mismatch diagnostics | REQ-RUST-001, REQ-SEC-002 | ADR-0006, ADR-0008 | `cargo test -p aios-gguf` | Complete |
+
+## Eleventh Slice: Activation + Normalization Math (Track A / A3)
+
+This slice completes the scalar math the forward path needs beyond `rms_norm`/`matvec`/`rope`: numerically stable `softmax`, `silu`/`swiglu` (SwiGLU MLP activation), `qk_norm` (per-head RMSNorm for Qwen3 QK normalization), and `f16_to_f32`/`dequant_f16` half-precision conversion. All deterministic scalar `f32`, fail-closed via `MathError`. Host-only; no SIMD, no tensor-data-buffer or model wiring.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Add numerically stable `softmax` (max-subtract) | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
+| Add `silu` + `swiglu` activation with length validation | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
+| Add per-head `qk_norm` with divisibility/weight diagnostics | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
+| Add `f16_to_f32` + `dequant_f16` (zero/subnormal/normal/inf/NaN) | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
