@@ -110,3 +110,13 @@ This slice adds the deterministic `f32` scalar reference math the one-token forw
 | Add scalar `rms_norm` over `(input, weight, eps)` with empty/length-mismatch diagnostics | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
 | Add row-major `matvec` with checked `rows * cols` and shape/length diagnostics | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
 | Add in-place NeoX half-split `rope` with even-dimension validation; flag oracle reconciliation | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
+
+## Tenth Slice: GGUF Metadata Capture (Track A / A1)
+
+This slice makes `aios-gguf` capture metadata key/value pairs instead of discarding them, so model hyperparameters and tokenizer data become readable. It adds a `GgufValue` type, a `GgufMetadata` map with fail-closed typed accessors (`get_u32`/`get_f32`/`get_string`/`get_string_array`), and support for the `ARRAY` value type (nested arrays rejected). It stays host-only metadata work: no tensor-data-buffer access, and no tokenizer/inference/bootloader/QEMU/model-download work. First phase of the host-inference-brain plan (`~/.claude/plans/2026-05-30-ai-os-host-inference-brain.md`).
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Capture typed metadata values (scalars, string, array) into `GgufSummary.metadata` | REQ-GGUF-001, REQ-GGUF-002, REQ-RUST-001 | ADR-0006, ADR-0008 | `cargo test -p aios-gguf` | Complete |
+| Support `ARRAY` metadata (vocab/merges shape) and reject nested arrays fail-closed | REQ-GGUF-002, REQ-SEC-002 | ADR-0008 | `cargo test -p aios-gguf` | Complete |
+| Add fail-closed typed accessors with missing/type-mismatch diagnostics | REQ-RUST-001, REQ-SEC-002 | ADR-0006, ADR-0008 | `cargo test -p aios-gguf` | Complete |

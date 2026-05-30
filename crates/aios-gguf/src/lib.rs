@@ -36,9 +36,10 @@ pub struct GgufHeader {
     pub metadata_count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GgufSummary {
     pub header: GgufHeader,
+    pub metadata: GgufMetadata,
     pub metadata_end: usize,
     pub tensor_info_end: usize,
     pub tensor_data_start: usize,
@@ -52,6 +53,150 @@ impl GgufSummary {
             tensors.push(tensor.to_tensor_descriptor()?);
         }
         TensorCatalog::new(tensors)
+    }
+}
+
+/// A single typed GGUF metadata value. Arrays are kept as a flat `Vec` of
+/// values; nested arrays (array-of-array) are rejected at parse time, so a
+/// `GgufValue::Array` never contains another `Array`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GgufValue {
+    U8(u8),
+    I8(i8),
+    U16(u16),
+    I16(i16),
+    U32(u32),
+    I32(i32),
+    F32(f32),
+    U64(u64),
+    I64(i64),
+    F64(f64),
+    Bool(bool),
+    String(String),
+    Array(Vec<GgufValue>),
+}
+
+impl GgufValue {
+    /// A short static label for the value's kind, used in type-mismatch
+    /// diagnostics.
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::U8(_) => "u8",
+            Self::I8(_) => "i8",
+            Self::U16(_) => "u16",
+            Self::I16(_) => "i16",
+            Self::U32(_) => "u32",
+            Self::I32(_) => "i32",
+            Self::F32(_) => "f32",
+            Self::U64(_) => "u64",
+            Self::I64(_) => "i64",
+            Self::F64(_) => "f64",
+            Self::Bool(_) => "bool",
+            Self::String(_) => "string",
+            Self::Array(_) => "array",
+        }
+    }
+}
+
+/// Ordered GGUF metadata: key/value pairs in file order, with fail-closed
+/// typed accessors. Lookups are linear; metadata maps are small (tens of keys).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct GgufMetadata {
+    entries: Vec<(String, GgufValue)>,
+}
+
+impl GgufMetadata {
+    pub fn get(&self, key: &str) -> Option<&GgufValue> {
+        self.entries
+            .iter()
+            .find(|(entry_key, _)| entry_key == key)
+            .map(|(_, value)| value)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &GgufValue)> {
+        self.entries
+            .iter()
+            .map(|(key, value)| (key.as_str(), value))
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    fn require<'a>(&'a self, key: &str) -> Result<&'a GgufValue, GgufError> {
+        self.get(key).ok_or_else(|| GgufError::MetadataMissing {
+            key: key.to_owned(),
+        })
+    }
+
+    /// Read a `u32` metadata value, failing closed if missing or the wrong type.
+    pub fn get_u32(&self, key: &str) -> Result<u32, GgufError> {
+        match self.require(key)? {
+            GgufValue::U32(value) => Ok(*value),
+            other => Err(GgufError::MetadataTypeMismatch {
+                key: key.to_owned(),
+                expected: "u32",
+                found: other.kind(),
+            }),
+        }
+    }
+
+    /// Read an `f32` metadata value, failing closed if missing or the wrong type.
+    pub fn get_f32(&self, key: &str) -> Result<f32, GgufError> {
+        match self.require(key)? {
+            GgufValue::F32(value) => Ok(*value),
+            other => Err(GgufError::MetadataTypeMismatch {
+                key: key.to_owned(),
+                expected: "f32",
+                found: other.kind(),
+            }),
+        }
+    }
+
+    /// Read a string metadata value, failing closed if missing or the wrong type.
+    pub fn get_string(&self, key: &str) -> Result<&str, GgufError> {
+        match self.require(key)? {
+            GgufValue::String(value) => Ok(value.as_str()),
+            other => Err(GgufError::MetadataTypeMismatch {
+                key: key.to_owned(),
+                expected: "string",
+                found: other.kind(),
+            }),
+        }
+    }
+
+    /// Read an array of strings (e.g. tokenizer vocab/merges), failing closed if
+    /// missing, not an array, or any element is not a string.
+    pub fn get_string_array(&self, key: &str) -> Result<Vec<&str>, GgufError> {
+        let items = match self.require(key)? {
+            GgufValue::Array(items) => items,
+            other => {
+                return Err(GgufError::MetadataTypeMismatch {
+                    key: key.to_owned(),
+                    expected: "array",
+                    found: other.kind(),
+                });
+            }
+        };
+
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            match item {
+                GgufValue::String(value) => out.push(value.as_str()),
+                other => {
+                    return Err(GgufError::MetadataTypeMismatch {
+                        key: key.to_owned(),
+                        expected: "array<string>",
+                        found: other.kind(),
+                    });
+                }
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -159,6 +304,20 @@ pub enum GgufError {
         second_start: usize,
         second_end: usize,
     },
+    /// A GGUF array whose element type is itself `ARRAY`. Nested arrays are not
+    /// supported; this fails closed rather than recursing.
+    UnsupportedNestedArray,
+    /// A typed metadata accessor was called for a key that is absent.
+    MetadataMissing {
+        key: String,
+    },
+    /// A typed metadata accessor found the key but the stored value had a
+    /// different type than requested.
+    MetadataTypeMismatch {
+        key: String,
+        expected: &'static str,
+        found: &'static str,
+    },
 }
 
 pub fn parse_header(bytes: &[u8]) -> Result<GgufHeader, GgufError> {
@@ -203,9 +362,13 @@ pub fn validate_container(bytes: &[u8]) -> Result<GgufSummary, GgufError> {
         METADATA_RECORD_MIN_LEN,
         cursor.remaining_len(),
     )?;
+    let mut metadata_entries = Vec::new();
     for _ in 0..header.metadata_count {
-        read_metadata_record(&mut cursor)?;
+        metadata_entries.push(read_metadata_kv(&mut cursor)?);
     }
+    let metadata = GgufMetadata {
+        entries: metadata_entries,
+    };
     let metadata_end = cursor.offset();
 
     ensure_min_records_fit(
@@ -222,6 +385,7 @@ pub fn validate_container(bytes: &[u8]) -> Result<GgufSummary, GgufError> {
 
     Ok(GgufSummary {
         header,
+        metadata,
         metadata_end,
         tensor_info_end,
         tensor_data_start: tensor_info_end,
@@ -256,35 +420,50 @@ fn ensure_min_records_fit(
     Ok(())
 }
 
-fn read_metadata_record(cursor: &mut GgufCursor<'_>) -> Result<(), GgufError> {
-    let _key = cursor.read_string("metadata key")?;
+fn read_metadata_kv(cursor: &mut GgufCursor<'_>) -> Result<(String, GgufValue), GgufError> {
+    let key = cursor.read_string("metadata key")?.to_owned();
     let value_type = cursor.read_u32("metadata value type")?;
+    let value = read_metadata_value(cursor, value_type)?;
+    Ok((key, value))
+}
 
-    match value_type {
-        VALUE_TYPE_UINT8 | VALUE_TYPE_INT8 | VALUE_TYPE_BOOL => {
-            cursor.skip(1, "metadata one-byte value")?;
-        }
-        VALUE_TYPE_UINT16 | VALUE_TYPE_INT16 => {
-            cursor.skip(2, "metadata two-byte value")?;
-        }
-        VALUE_TYPE_UINT32 | VALUE_TYPE_INT32 | VALUE_TYPE_FLOAT32 => {
-            cursor.skip(4, "metadata four-byte value")?;
-        }
-        VALUE_TYPE_UINT64 | VALUE_TYPE_INT64 | VALUE_TYPE_FLOAT64 => {
-            cursor.skip(8, "metadata eight-byte value")?;
-        }
-        VALUE_TYPE_STRING => {
-            let _value = cursor.read_string("metadata string value")?;
-        }
-        VALUE_TYPE_ARRAY => {
-            return Err(GgufError::UnsupportedMetadataValueType { value_type });
-        }
-        _ => {
-            return Err(GgufError::UnsupportedMetadataValueType { value_type });
-        }
+fn read_metadata_value(
+    cursor: &mut GgufCursor<'_>,
+    value_type: u32,
+) -> Result<GgufValue, GgufError> {
+    let value = match value_type {
+        VALUE_TYPE_UINT8 => GgufValue::U8(cursor.read_u8("metadata u8")?),
+        VALUE_TYPE_INT8 => GgufValue::I8(cursor.read_u8("metadata i8")? as i8),
+        VALUE_TYPE_UINT16 => GgufValue::U16(cursor.read_u16("metadata u16")?),
+        VALUE_TYPE_INT16 => GgufValue::I16(cursor.read_u16("metadata i16")? as i16),
+        VALUE_TYPE_UINT32 => GgufValue::U32(cursor.read_u32("metadata u32")?),
+        VALUE_TYPE_INT32 => GgufValue::I32(cursor.read_u32("metadata i32")? as i32),
+        VALUE_TYPE_FLOAT32 => GgufValue::F32(f32::from_bits(cursor.read_u32("metadata f32")?)),
+        VALUE_TYPE_UINT64 => GgufValue::U64(cursor.read_u64("metadata u64")?),
+        VALUE_TYPE_INT64 => GgufValue::I64(cursor.read_u64("metadata i64")? as i64),
+        VALUE_TYPE_FLOAT64 => GgufValue::F64(f64::from_bits(cursor.read_u64("metadata f64")?)),
+        VALUE_TYPE_BOOL => GgufValue::Bool(cursor.read_u8("metadata bool")? != 0),
+        VALUE_TYPE_STRING => GgufValue::String(cursor.read_string("metadata string")?.to_owned()),
+        VALUE_TYPE_ARRAY => read_metadata_array(cursor)?,
+        _ => return Err(GgufError::UnsupportedMetadataValueType { value_type }),
+    };
+    Ok(value)
+}
+
+fn read_metadata_array(cursor: &mut GgufCursor<'_>) -> Result<GgufValue, GgufError> {
+    let element_type = cursor.read_u32("array element type")?;
+    if element_type == VALUE_TYPE_ARRAY {
+        return Err(GgufError::UnsupportedNestedArray);
     }
 
-    Ok(())
+    let length = cursor.read_u64("array length")?;
+    // No preallocation from the untrusted length: a malformed huge length is
+    // caught element-by-element when the cursor runs past the buffer.
+    let mut items = Vec::new();
+    for _ in 0..length {
+        items.push(read_metadata_value(cursor, element_type)?);
+    }
+    Ok(GgufValue::Array(items))
 }
 
 fn read_tensor_info(
@@ -450,6 +629,16 @@ impl<'a> GgufCursor<'a> {
         self.bytes.len().saturating_sub(self.offset)
     }
 
+    fn read_u8(&mut self, context: &'static str) -> Result<u8, GgufError> {
+        let bytes = self.read_exact(1, context)?;
+        Ok(bytes[0])
+    }
+
+    fn read_u16(&mut self, context: &'static str) -> Result<u16, GgufError> {
+        let bytes = self.read_exact(2, context)?;
+        Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
+    }
+
     fn read_u32(&mut self, context: &'static str) -> Result<u32, GgufError> {
         let bytes = self.read_exact(4, context)?;
         Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
@@ -467,11 +656,6 @@ impl<'a> GgufCursor<'a> {
         let len = usize::try_from(len).map_err(|_| GgufError::OffsetOverflow { context })?;
         let bytes = self.read_exact(len, context)?;
         str::from_utf8(bytes).map_err(|_| GgufError::InvalidUtf8 { context })
-    }
-
-    fn skip(&mut self, len: usize, context: &'static str) -> Result<(), GgufError> {
-        let _ = self.read_exact(len, context)?;
-        Ok(())
     }
 
     fn read_exact(&mut self, len: usize, context: &'static str) -> Result<&'a [u8], GgufError> {
@@ -568,6 +752,7 @@ mod tests {
                     tensor_count: 0,
                     metadata_count: 0
                 },
+                metadata: GgufMetadata::default(),
                 metadata_end: GGUF_HEADER_LEN,
                 tensor_info_end: GGUF_HEADER_LEN,
                 tensor_data_start: GGUF_HEADER_LEN,
@@ -597,6 +782,8 @@ mod tests {
         assert!(summary.tensor_info_end > summary.metadata_end);
         assert_eq!(summary.tensor_data_start, summary.tensor_info_end);
         assert_eq!(bytes.len(), summary.tensor_data_start + 16);
+        assert_eq!(summary.metadata.len(), 1);
+        assert_eq!(summary.metadata.get_string("general.name"), Ok("tiny-f32"));
         assert_eq!(
             summary.tensors,
             vec![GgufTensorDescriptor {
@@ -660,19 +847,100 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unsupported_metadata_value_type() {
+    fn rejects_unknown_metadata_value_type() {
         let mut bytes = header_bytes(3, 0, 1).to_vec();
         push_string(&mut bytes, "general.name");
-        bytes.extend_from_slice(&VALUE_TYPE_ARRAY.to_le_bytes());
+        bytes.extend_from_slice(&99_u32.to_le_bytes());
 
-        let err = validate_container(&bytes).expect_err("array metadata is unsupported");
+        let err = validate_container(&bytes).expect_err("unknown value type is unsupported");
 
         assert_eq!(
             err,
-            GgufError::UnsupportedMetadataValueType {
-                value_type: VALUE_TYPE_ARRAY
-            }
+            GgufError::UnsupportedMetadataValueType { value_type: 99 }
         );
+    }
+
+    #[test]
+    fn captures_typed_metadata_including_arrays() {
+        let mut bytes = header_bytes(3, 0, 4).to_vec();
+        push_string(&mut bytes, "qwen3.block_count");
+        bytes.extend_from_slice(&VALUE_TYPE_UINT32.to_le_bytes());
+        bytes.extend_from_slice(&2_u32.to_le_bytes());
+
+        push_string(&mut bytes, "qwen3.rope.freq_base");
+        bytes.extend_from_slice(&VALUE_TYPE_FLOAT32.to_le_bytes());
+        bytes.extend_from_slice(&10_000.0_f32.to_le_bytes());
+
+        push_string(&mut bytes, "tokenizer.ggml.tokens");
+        bytes.extend_from_slice(&VALUE_TYPE_ARRAY.to_le_bytes());
+        bytes.extend_from_slice(&VALUE_TYPE_STRING.to_le_bytes());
+        bytes.extend_from_slice(&3_u64.to_le_bytes());
+        push_string(&mut bytes, "<unk>");
+        push_string(&mut bytes, "a");
+        push_string(&mut bytes, "b");
+
+        push_string(&mut bytes, "tokenizer.ggml.token_type");
+        bytes.extend_from_slice(&VALUE_TYPE_ARRAY.to_le_bytes());
+        bytes.extend_from_slice(&VALUE_TYPE_INT32.to_le_bytes());
+        bytes.extend_from_slice(&2_u64.to_le_bytes());
+        bytes.extend_from_slice(&2_i32.to_le_bytes());
+        bytes.extend_from_slice(&1_i32.to_le_bytes());
+
+        let summary = validate_container(&bytes).expect("typed metadata should parse");
+        let meta = &summary.metadata;
+
+        assert_eq!(meta.len(), 4);
+        assert_eq!(meta.get_u32("qwen3.block_count"), Ok(2));
+        assert_eq!(meta.get_f32("qwen3.rope.freq_base"), Ok(10_000.0));
+        assert_eq!(
+            meta.get_string_array("tokenizer.ggml.tokens"),
+            Ok(vec!["<unk>", "a", "b"])
+        );
+        assert_eq!(
+            meta.get("tokenizer.ggml.token_type"),
+            Some(&GgufValue::Array(vec![
+                GgufValue::I32(2),
+                GgufValue::I32(1)
+            ]))
+        );
+    }
+
+    #[test]
+    fn metadata_accessor_reports_missing_and_type_mismatch() {
+        let mut bytes = header_bytes(3, 0, 1).to_vec();
+        push_string(&mut bytes, "qwen3.block_count");
+        bytes.extend_from_slice(&VALUE_TYPE_UINT32.to_le_bytes());
+        bytes.extend_from_slice(&2_u32.to_le_bytes());
+
+        let summary = validate_container(&bytes).expect("valid container");
+        let meta = &summary.metadata;
+
+        assert_eq!(
+            meta.get_u32("missing.key"),
+            Err(GgufError::MetadataMissing {
+                key: "missing.key".to_owned()
+            })
+        );
+        assert_eq!(
+            meta.get_f32("qwen3.block_count"),
+            Err(GgufError::MetadataTypeMismatch {
+                key: "qwen3.block_count".to_owned(),
+                expected: "f32",
+                found: "u32",
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_nested_metadata_array() {
+        let mut bytes = header_bytes(3, 0, 1).to_vec();
+        push_string(&mut bytes, "bad.nested");
+        bytes.extend_from_slice(&VALUE_TYPE_ARRAY.to_le_bytes());
+        bytes.extend_from_slice(&VALUE_TYPE_ARRAY.to_le_bytes());
+        bytes.extend_from_slice(&1_u64.to_le_bytes());
+
+        let err = validate_container(&bytes).expect_err("nested array must fail");
+        assert_eq!(err, GgufError::UnsupportedNestedArray);
     }
 
     #[test]
