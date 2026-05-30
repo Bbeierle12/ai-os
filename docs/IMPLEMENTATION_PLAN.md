@@ -100,3 +100,13 @@ This slice tightens `aios-model` manifest validation from global role counts to 
 | Tally per-layer role coverage from descriptor layer indices across declared layers | REQ-RUST-001, REQ-GGUF-003, REQ-INF-001 | ADR-0003, ADR-0006, ADR-0008 | `cargo test -p aios-model` | Complete |
 | Report `MissingLayerRole` / `DuplicateLayerRole` diagnostics for the first underpopulated or overpopulated layer role | REQ-RUST-001, REQ-SEC-002, REQ-INF-001 | ADR-0003, ADR-0006, ADR-0008 | `cargo test -p aios-model` | Complete |
 | Fail closed with `UnexpectedLayerIndex` when observed layer indices exceed the declared layer count | REQ-RUST-001, REQ-SEC-002, REQ-GGUF-003 | ADR-0006, ADR-0008 | `cargo test -p aios-model` | Complete |
+
+## Ninth Slice: Scalar Reference Math Primitives
+
+This slice adds the deterministic `f32` scalar reference math the one-token forward path needs (`rms_norm`, `matvec`, `rope`) to a new `aios-tensor::math` module. These are the reference against which any later SIMD path is validated; per ADR-0005 the scalar/reference path comes first. All inputs are validated up front and fail closed with a precise `MathError`. RoPE uses the documented GPT-NeoX / half-split convention with `theta_base` parameterized; the convention must still be reconciled against the Qwen3 / llama.cpp oracle before forward-path parity is trusted. It stays host-only: no `unsafe`, no SIMD/FMA, no tensor-data-buffer or model wiring, and no tokenizer, bootloader, QEMU, or model-download work.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Add scalar `rms_norm` over `(input, weight, eps)` with empty/length-mismatch diagnostics | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
+| Add row-major `matvec` with checked `rows * cols` and shape/length diagnostics | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |
+| Add in-place NeoX half-split `rope` with even-dimension validation; flag oracle reconciliation | REQ-RUST-001, REQ-INF-001 | ADR-0005, ADR-0006 | `cargo test -p aios-tensor` | Complete |

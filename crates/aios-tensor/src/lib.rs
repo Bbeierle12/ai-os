@@ -1,5 +1,9 @@
 #![forbid(unsafe_code)]
 
+mod math;
+
+pub use math::{MathError, matvec, rms_norm, rope};
+
 use core::ops::Range;
 
 pub const CRATE_INTENT: &str = "tensor metadata and scalar math helpers";
