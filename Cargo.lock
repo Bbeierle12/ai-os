@@ -33,3 +33,6 @@ version = "0.1.0"
 [[package]]
 name = "aios-tokenizer"
 version = "0.1.0"
+dependencies = [
+ "aios-gguf",
+]

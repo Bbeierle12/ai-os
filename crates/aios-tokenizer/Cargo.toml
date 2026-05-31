@@ -7,5 +7,9 @@ license.workspace = true
 [lib]
 path = "src/lib.rs"
 
+[dev-dependencies]
+# Build GGUF metadata fixtures to test loading vocab/merges from a container.
+aios-gguf = { path = "../aios-gguf", features = ["fixture"] }
+
 [lints]
 workspace = true

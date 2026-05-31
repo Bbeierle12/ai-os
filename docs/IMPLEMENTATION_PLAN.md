@@ -161,6 +161,20 @@ This slice closes Track A: it verifies the full pipeline (toy GGUF bytes → par
 | Add independent naive reference forward path in tests | REQ-INF-001, REQ-RUST-001 | ADR-0005, ADR-0006 | `cargo test -p aios-model` | Complete |
 | Differentially verify library forward vs reference (logits + argmax) | REQ-INF-001, REQ-INF-002 | ADR-0003, ADR-0005 | `cargo test -p aios-model` | Complete |
 
-### Track A status: COMPLETE (A1–A6). Stopping point.
+### Track A core COMPLETE (A1–A6); A4 added below.
 
-The host inference brain is implemented and self-consistently verified end to end. Deferred by scope decision (2026-05-30): A4 (tokenizer + golden corpus), A7 (RoPE/QK-norm oracle reconciliation), and all kernel/boot/QEMU/Stage-2..5 work. Resume from `~/.claude/plans/2026-05-30-ai-os-host-inference-brain.md` and the spec backlog.
+The host inference brain is implemented and self-consistently verified end to end. Deferred by scope decision (2026-05-30): all kernel/boot/QEMU/Stage-2..5 work. Resume from `~/.claude/plans/2026-05-30-ai-os-host-inference-brain.md` and the spec backlog.
+
+## Fifteenth Slice: Byte-Level BPE Tokenizer (Track A / A4)
+
+This slice implements `aios-tokenizer`: a byte-level BPE `Tokenizer` (ordered vocab + ranked merge table), greedy `encode`, `decode`/`decode_str`, `from_str_parts` (loads the GGUF `"left right"` merge format), and `id_of_token` (resolves special tokens by exact string). A golden corpus over a known synthetic vocab pins encode→id and decode round-trips, and an integration test loads vocab/merges from GGUF metadata arrays end-to-end (A1 ↔ A4). Deferred to A7 (real-tokenizer parity, gated on the Qwen3 oracle): GPT-2 byte→unicode remap, regex pre-tokenization, in-text special-token splitting. Host-only; no `unsafe`.
+
+| Task | Requirement IDs | ADRs | Test target | Status |
+|---|---|---|---|---|
+| Add byte-level BPE `Tokenizer` with encode/decode and fail-closed errors | REQ-TOK-001, REQ-RUST-001, REQ-SEC-002 | ADR-0003, ADR-0006 | `cargo test -p aios-tokenizer` | Complete |
+| Add golden corpus (encode→id, decode round-trip) over a known vocab | REQ-TOK-001, REQ-RUST-001 | ADR-0006 | `cargo test -p aios-tokenizer` | Complete |
+| Load vocab/merges from GGUF metadata arrays end-to-end | REQ-TOK-001, REQ-GGUF-002, REQ-RUST-001 | ADR-0006, ADR-0008 | `cargo test -p aios-tokenizer` | Complete |
+
+## A7 (RoPE/QK-norm + tokenizer oracle reconciliation): BLOCKED — not completable in this scope
+
+A7 cannot be completed without resolving the do-not-guess unresolved questions: **UQ-002** (exact llama.cpp logits-export command) and **UQ-005** (Qwen3-0.6B by-hash hosting). Until a real oracle is supplied, the forward path's math convention (NeoX RoPE, attention scaling, toy weight layout) and the tokenizer's GPT-2-level details remain *self-consistently tested but not parity-verified*. Completing A7 requires the operator to provide the oracle reference; it is intentionally left open rather than guessed.
